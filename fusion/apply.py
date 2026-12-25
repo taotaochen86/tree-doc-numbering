@@ -28,4 +28,8 @@ def apply_fusion(s, core, methods, version):
     # v1.2.7：富文本标题（inline-ast）支持 —— 改标题走 setDocTitle 事务，保留格式
     r = runpy.run_path(os.path.join(HERE, "apply_rich_title_core.py"),
                        init_globals={"s": s, "core": core, "methods": methods, "version": version})
-    return r["s"]
+    s = r["s"]
+    # v1.2.8：编辑文档标题时暂停这篇的标题编号（focusout 后再补）
+    g2 = runpy.run_path(os.path.join(HERE, "apply_title_edit_guard_core.py"),
+                       init_globals={"s": s, "core": core, "methods": methods, "version": version})
+    return g2["s"]

@@ -1,4 +1,4 @@
-/* 子文档自动编号 v1.2.7 · 本文件由 build.py 生成，请勿手改
+/* 子文档自动编号 v1.2.8 · 本文件由 build.py 生成，请勿手改
  * 源码：fusion/ 基线 + 融合补丁（详见 fusion/README.md）
  * 加载器用 window.eval 包 CommonJS → 只能写 module.exports = class extends Plugin
  */
@@ -1595,7 +1595,7 @@ const DN = globalThis.DocNumbering;
 const BN = globalThis.BodyNumbering;
 
 /* 版本号唯一来源：build.py 会拿它和 plugin.json 的 version 比对，不一致直接报错。 */
-const PLUGIN_VERSION = "1.2.7";
+const PLUGIN_VERSION = "1.2.8";
 
 const UNDO_FILE = "undo-last.json";
 const BODY_UNDO_FILE = "body-undo-last.json";
@@ -2525,6 +2525,9 @@ module.exports = class DocNumberPlugin extends Plugin {
         this._autoBusy = false;
         this._autoPending = false;
         this._autoTimer = null;
+        this._titleEditingDocId = null;      // v1.2.8：正在编辑标题的文档 ID（编辑期间这篇先不编号）
+        this._titleEditSkipped = new Map();  // v1.2.8：targetKey -> target（编辑期间跳过过的范围，失焦后补编号）
+        this._titleEditResumeTimer = null;
         this._notebookCache = null;
         this._notebookCacheAt = 0;
         this._configReady = this.loadConfig().catch((e) => {
@@ -2534,6 +2537,15 @@ module.exports = class DocNumberPlugin extends Plugin {
 
         this.eventBus.on("open-menu-doctree", this.onDocTreeMenu.bind(this));
         this.eventBus.on("ws-main", this.onWsMain.bind(this));
+
+        /* v1.2.8：鼠标/光标在文档标题编辑区里时，先不编这篇的标题；离开标题编辑后再补。
+         * 捕获阶段监听 focusin/focusout：标题编辑区在 .protyle-title 里，data-node-id 就是文档 ID。 */
+        this._onTitleFocusIn = (ev) => this.onTitleEditFocus(ev, true);
+        this._onTitleFocusOut = (ev) => this.onTitleEditFocus(ev, false);
+        if (typeof document !== "undefined") {
+            document.addEventListener("focusin", this._onTitleFocusIn, true);
+            document.addEventListener("focusout", this._onTitleFocusOut, true);
+        }
 
         /* 正文标题编号 v0.5.0：命令面板里注册 5 个可改键命令（hotkey 留空，避免两套键互撞），
          * 真正的 Ctrl+Alt+1..5 用自定义 keydown 监听 —— 思源 addCommand 的 hotkey 用 Mac 符号，
@@ -2578,6 +2590,11 @@ module.exports = class DocNumberPlugin extends Plugin {
         if (this._autoTimer) clearTimeout(this._autoTimer);
         if (this._bodyTimer) clearTimeout(this._bodyTimer);
         if (this._bodyRetryTimer) clearTimeout(this._bodyRetryTimer);
+        if (this._titleEditResumeTimer) clearTimeout(this._titleEditResumeTimer);
+        if (this._onTitleFocusIn && typeof document !== "undefined") {
+            document.removeEventListener("focusin", this._onTitleFocusIn, true);
+            document.removeEventListener("focusout", this._onTitleFocusOut, true);
+        }
         if (this._onBodyHotkey && this._bodyHotkeyTarget) {
             this._bodyHotkeyTarget.removeEventListener("keydown", this._onBodyHotkey, true);
             this._bodyHotkeyTarget = null;
@@ -3721,7 +3738,7 @@ module.exports = class DocNumberPlugin extends Plugin {
             const {info, tree, orders} = snap;
             const excluded = Array.isArray(cfg.excluded) ? cfg.excluded : [];
             const spec = specForTarget(cfg, t);
-            const plan = DN.buildPlan(tree, {
+            let plan = DN.buildPlan(tree, {
                 skipPlaceholder: cfg.skipUntitled,
                 skipIds: excluded.filter((e) => e.mode === "self").map((e) => e.id),
                 skipSubtreeIds: excluded.filter((e) => e.mode === "subtree").map((e) => e.id),
@@ -3732,11 +3749,27 @@ module.exports = class DocNumberPlugin extends Plugin {
                 writeAttrs: true,          // v0.8.0：顺手把编号写进文档属性
                 emitMeta: true,            // v0.8.9：plan 带出完整链 / 本级序号 / path
             });
+            /* v1.2.8：鼠标在文档标题编辑框里（正在编辑标题）时，这一篇先跳过不编号；
+             * 记下跳过的范围，focusout 离开标题编辑后再补。其它文档照常。 */
+            let editingSkipped = 0;
+            if (this._titleEditingDocId) {
+                const keep = [];
+                for (let i = 0; i < plan.length; i++) {
+                    if (plan[i].id === this._titleEditingDocId) {
+                        editingSkipped++;
+                        if (!this._titleEditSkipped) this._titleEditSkipped = new Map();
+                        this._titleEditSkipped.set(targetKey(t), t);
+                        continue;
+                    }
+                    keep.push(plan[i]);
+                }
+                if (editingSkipped) plan = keep;
+            }
             const result = {
                 rootId: t.id, rootTitle: info.content, box: info.box,
                 counted: (tree.children || []).length,
                 plan, changed: 0, failed: [], orders,
-                verified: false, undoWritten: false,
+                verified: false, undoWritten: false, skippedEditing: editingSkipped,
             };
             /* v0.7.6：只算不写。用于「先看要改哪几篇」的预检（事故排查时必须有这个，
              * 否则只能靠真写一遍才知道对不对）。 */
@@ -5063,6 +5096,47 @@ module.exports = class DocNumberPlugin extends Plugin {
      * 结构指纹比对：只有树真的变了才重排。
      * 插件自己改名引发的 rename 事件最多让这里空转一轮（plan 为空，不写库），之后指纹收敛，不会自激。
      */
+    /* ---------------- v1.2.8：编辑文档标题时，暂停这篇的标题编号 ---------------- */
+
+    /** 事件 target 是否在某个文档标题编辑区里；在的话返回该文档 ID，否则返回空串。 */
+    titleEditDocIdOf(target) {
+        if (!target || !target.closest) return "";
+        const host = target.closest(".protyle-title");
+        if (!host) return "";
+        return String(host.getAttribute("data-node-id") || "");
+    }
+
+    /** focusin / focusout 处理器：记下/清空「正在编辑标题的文档」，离开时补编号。 */
+    onTitleEditFocus(ev, isIn) {
+        if (!ev) return;
+        const id = this.titleEditDocIdOf(ev.target);
+        if (isIn) {
+            if (id) this._titleEditingDocId = id;
+            return;
+        }
+        if (!this._titleEditingDocId) return;
+        /* 同一个标题区里换元素（标题正文 ↔ 标题输入框）不算离开 */
+        const to = this.titleEditDocIdOf(ev.relatedTarget);
+        if (to && to === this._titleEditingDocId) return;
+        this._titleEditingDocId = null;
+        this.resumeAfterTitleEdit();
+    }
+
+    /** 离开标题编辑后，把编辑期间跳过的范围补编一遍（只动跳过的范围）。 */
+    resumeAfterTitleEdit() {
+        const skipped = this._titleEditSkipped;
+        if (!skipped || !skipped.size) return;
+        const targets = Array.from(skipped.values());
+        skipped.clear();
+        if (this._titleEditResumeTimer) clearTimeout(this._titleEditResumeTimer);
+        this._titleEditResumeTimer = setTimeout(() => {
+            this._titleEditResumeTimer = null;
+            targets.forEach((t) => {
+                this.runNumbering(t, {silent: true, source: "title-blur"}).catch(() => {});
+            });
+        }, 200);
+    }
+
     async autoCheck(opt) {
         const o = opt || {};
         /* v0.8.7：结构事件会按 box 算出受影响的范围，这里只检查它们。
