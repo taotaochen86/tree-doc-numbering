@@ -24,4 +24,8 @@ def apply_fusion(s, core, methods, version):
     # v1.2.2：正文编号幂等判定改用剥离前原文，消除「连续 3 轮不同结果」误报
     i = runpy.run_path(os.path.join(HERE, "apply_idem_core.py"),
                        init_globals={"s": s, "core": core, "methods": methods, "version": version})
-    return i["s"]
+    s = i["s"]
+    # v1.2.7：富文本标题（inline-ast）支持 —— 改标题走 setDocTitle 事务，保留格式
+    r = runpy.run_path(os.path.join(HERE, "apply_rich_title_core.py"),
+                       init_globals={"s": s, "core": core, "methods": methods, "version": version})
+    return r["s"]
