@@ -32,4 +32,8 @@ def apply_fusion(s, core, methods, version):
     # v1.2.8：编辑文档标题时暂停这篇的标题编号（focusout 后再补）
     g2 = runpy.run_path(os.path.join(HERE, "apply_title_edit_guard_core.py"),
                        init_globals={"s": s, "core": core, "methods": methods, "version": version})
-    return g2["s"]
+    s = g2["s"]
+    # v1.2.9：文档树编号尾缀 tail —— 模板 {title} 后有后缀时不再每轮叠一个「】」
+    t2 = runpy.run_path(os.path.join(HERE, "apply_tail_decor_core.py"),
+                       init_globals={"s": s, "core": core, "methods": methods, "version": version})
+    return t2["s"]

@@ -1,11 +1,11 @@
 {
-  "generated": "2026-12-25 18:02:09",
-  "version": "1.2.8",
+  "generated": "2026-12-31 22:30:10",
+  "version": "1.2.9",
   "syntax": "node --check OK",
   "src/numbering.js": "240838dd6a40be6b7e1da69fb443c505",
   "src/body_numbering.js": "96fd0554331420b734664876665c74b5",
-  "src/plugin.js": "ede141fe1ccc642ae58107240d7ea9fe",
-  "index.js": "327c845067574ac3052ef0216fcaf191",
-  "package.zip": "10d07c6647c224a10c9a10ad2f56caf1",
-  "package.zip_size": 143170
+  "src/plugin.js": "c9b9e3a1702311ee373470184034b5d4",
+  "index.js": "451ebff7a91ca6c78f4109c64a698cd4",
+  "package.zip": "bcb14cfd1f08c86205cba1f71cfc25a7",
+  "package.zip_size": 143579
 }

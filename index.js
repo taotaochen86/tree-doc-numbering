@@ -1,4 +1,4 @@
-/* 子文档自动编号 v1.2.8 · 本文件由 build.py 生成，请勿手改
+/* 子文档自动编号 v1.2.9 · 本文件由 build.py 生成，请勿手改
  * 源码：fusion/ 基线 + 融合补丁（详见 fusion/README.md）
  * 加载器用 window.eval 包 CommonJS → 只能写 module.exports = class extends Plugin
  */
@@ -1595,7 +1595,7 @@ const DN = globalThis.DocNumbering;
 const BN = globalThis.BodyNumbering;
 
 /* 版本号唯一来源：build.py 会拿它和 plugin.json 的 version 比对，不一致直接报错。 */
-const PLUGIN_VERSION = "1.2.8";
+const PLUGIN_VERSION = "1.2.9";
 
 const UNDO_FILE = "undo-last.json";
 const BODY_UNDO_FILE = "body-undo-last.json";
@@ -2181,7 +2181,7 @@ function scopeFormats(cfg, scope) {
 
     var ATTR = "custom-doc-num-meta";
     var META_KEYS = ["rootID", "rootNum", "targetId"];
-    var DOC_KEYS = ["num", "pad", "head"].concat(META_KEYS);
+    var DOC_KEYS = ["num", "pad", "head", "tail"].concat(META_KEYS);
     /* 损坏 / 外部写入的属性值可能带这些键，直接赋值会改掉对象原型，一律跳过。 */
     var UNSAFE_KEYS = {"__proto__": 1, "constructor": 1, "prototype": 1};
 
@@ -2211,7 +2211,7 @@ function scopeFormats(cfg, scope) {
             if (UNSAFE_KEYS[k]) return;
             var v = o[k];
             if (v == null || v === false || (v === "" && !keepMap[k]) || (v === 0 && !keepMap[k])) return;
-            if (k === "owned" || k === "tail") return;   // 冗余字段一律不写
+            if (k === "owned") return;   // owned 恒为 1，不写；tail 要写（模板 {title} 后有后缀时必须靠它剥）
             out[k] = v;
         });
         return out;
@@ -2241,7 +2241,7 @@ function scopeFormats(cfg, scope) {
             num: String(o.num == null ? "" : o.num),
             pad: Number(o.pad) || 0,
             meta: o,
-            own: o.head ? {owned: "1", head: String(o.head), tail: ""} : null,
+            own: (o.head || o.tail) ? {owned: "1", head: String(o.head || ""), tail: String(o.tail || "")} : null,
         };
     }
 
@@ -4788,6 +4788,8 @@ module.exports = class DocNumberPlugin extends Plugin {
         o.num = (num == null || num === "") ? "" : String(num);
         o.pad = pad ? Number(pad) : 0;
         if (own && own.head) o.head = String(own.head); else delete o.head;
+        /* v1.2.9：模板 {title} 后有后缀（如 】）时，尾缀必须一并记下来，下一轮 peel 才切得掉 */
+        if (own && own.tail) o.tail = String(own.tail); else delete o.tail;
         const attrs = {};
         attrs[A3 ? A3.ATTR : DN.META_ATTR] = JSON.stringify(A3 ? A3.compact(o) : o);
         try {

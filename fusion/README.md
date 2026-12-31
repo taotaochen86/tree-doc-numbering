@@ -22,6 +22,7 @@
 5. `apply_idem_core.py`：正文编号幂等判定改用剥离前原文，消除「连续 3 轮不同结果」误报。
 6. `apply_rich_title_core.py`：v1.2.7 富文本标题（inline-ast）支持——改标题改走 `setDocTitle` 事务，保留加粗/公式等格式。
 7. `apply_title_edit_guard_core.py`：v1.2.8 编辑文档标题时暂停这篇的标题编号（focusin/focusout 监听，失焦后补编）。
+8. `apply_tail_decor_core.py`：v1.2.9 尾缀 tail 写回（模板 `{title}` 后有后缀时不再叠「】」；配合 `attrs.js` 保留 / 读回 tail）。
 
 每处替换都断言锚点命中次数，锚点不匹配即报错，避免静默漏改。补丁文件请勿缩进（保证 JS 锚点逐字匹配）。`apply_core.py` 的 G 步把基线里的 `PLUGIN_VERSION` 对齐 `plugin.json`，改版本号只需改 `plugin.json`。
 

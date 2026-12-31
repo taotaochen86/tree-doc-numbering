@@ -20,7 +20,7 @@
 
     var ATTR = "custom-doc-num-meta";
     var META_KEYS = ["rootID", "rootNum", "targetId"];
-    var DOC_KEYS = ["num", "pad", "head"].concat(META_KEYS);
+    var DOC_KEYS = ["num", "pad", "head", "tail"].concat(META_KEYS);
     /* 损坏 / 外部写入的属性值可能带这些键，直接赋值会改掉对象原型，一律跳过。 */
     var UNSAFE_KEYS = {"__proto__": 1, "constructor": 1, "prototype": 1};
 
@@ -50,7 +50,7 @@
             if (UNSAFE_KEYS[k]) return;
             var v = o[k];
             if (v == null || v === false || (v === "" && !keepMap[k]) || (v === 0 && !keepMap[k])) return;
-            if (k === "owned" || k === "tail") return;   // 冗余字段一律不写
+            if (k === "owned") return;   // owned 恒为 1，不写；tail 要写（模板 {title} 后有后缀时必须靠它剥）
             out[k] = v;
         });
         return out;
@@ -80,7 +80,7 @@
             num: String(o.num == null ? "" : o.num),
             pad: Number(o.pad) || 0,
             meta: o,
-            own: o.head ? {owned: "1", head: String(o.head), tail: ""} : null,
+            own: (o.head || o.tail) ? {owned: "1", head: String(o.head || ""), tail: String(o.tail || "")} : null,
         };
     }
 
